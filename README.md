@@ -1,16 +1,54 @@
-# React + Vite
+# YOLO Vision (WASM)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Real-time Object Detection running entirely in the browser using YOLOv8 and ONNX Runtime Web (WASM).
 
-Currently, two official plugins are available:
+![YOLO Vision Banner](https://raw.githubusercontent.com/sahilsaini3437/yolo-wasm-vision/main/public/vite.svg)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## 🚀 Features
 
-## React Compiler
+- **Client-Side Inference**: Runs locally via WebAssembly (no server processing).
+- **YOLOv8 Nano**: Utilizes the quantized `yolov8n` model for high-performance edge detection.
+- **Real-Time Overlay**: Canvas-based bounding box rendering at ~30 FPS (depending on hardware).
+- **Privacy First**: No video data leaves your device.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## 🛠️ Tech Stack
 
-## Expanding the ESLint configuration
+- **Framework**: React + Vite
+- **ML Runtime**: ONNX Runtime Web (`onnxruntime-web`)
+- **Model**: YOLOv8n (ONNX)
+- **Styling**: TailwindCSS + Lucide Icons
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## 🏃‍♂️ Quick Start
+
+1. Clone the repo:
+   ```bash
+   git clone https://github.com/sahilsaini3437/yolo-wasm-vision.git
+   cd yolo-wasm-vision
+   ```
+
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+3. Run locally:
+   ```bash
+   npm run dev
+   ```
+
+## 📦 Deployment
+
+This project handles WASM files which require specific HTTP headers (`Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`) for multithreading support.
+
+Configured in `vite.config.js`:
+```js
+headers: {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+}
+```
+
+Deployed via Cloudflare Tunnel for HTTPS support (required for Camera API).
+
+---
+*Built with ❤️ by OpenClaw*
