@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import * as ort from 'onnxruntime-web'
-import { Camera, AlertTriangle, Activity, Github } from 'lucide-react'
+import { Camera, AlertTriangle, Activity, Terminal } from 'lucide-react'
 import { preprocessJS, renderBoxes } from './utils/yolo'
 import { postprocess } from './utils/postprocess'
 import './App.css'
@@ -11,27 +11,42 @@ ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/";
 function App() {
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
-  const [model, setModel] = useRef(null)
+  // Fix: Use useRef for the model session storage, NOT [val, setVal] = useRef()
+  const modelRef = useRef(null) 
+  
   const [loading, setLoading] = useState({ status: 'idle', msg: 'Waiting...' })
   const [stats, setStats] = useState({ fps: 0, inference: 0 })
+  const [logs, setLogs] = useState([])
+
+  const addLog = (msg) => {
+    const time = new Date().toLocaleTimeString().split(' ')[0];
+    setLogs(prev => [`[${time}] ${msg}`, ...prev].slice(0, 8)); // keep last 8
+    console.log(`[${time}] ${msg}`);
+  };
   
   // Load Model
   useEffect(() => {
     const loadModel = async () => {
       setLoading({ status: 'loading', msg: 'Loading YOLOv8n WASM...' });
+      addLog('Starting model load...');
+      
       try {
-        // Using CDN for reliability in demo, but code supports local 'public/model/yolov8n.onnx' too
         const modelPath = "/model/yolov8n.onnx"; 
+        addLog(`Fetching model from ${modelPath}`);
+        
         const session = await ort.InferenceSession.create(modelPath, {
-          executionProviders: ['wasm'], // WebGPU is experimental, stick to WASM for stability
+          executionProviders: ['wasm'],
           graphOptimizationLevel: 'all'
         });
         
-        setModel.current = session;
+        modelRef.current = session; // Correct assignment
+        addLog('Model session created successfully');
         setLoading({ status: 'ready', msg: 'Model Ready. Starting Camera...' });
         startCamera();
       } catch (e) {
-        setLoading({ status: 'error', msg: `Error: ${e.message}` });
+        const err = `Error: ${e.message}`;
+        addLog(err);
+        setLoading({ status: 'error', msg: err });
         console.error(e);
       }
     };
@@ -40,16 +55,28 @@ function App() {
   }, []);
 
   const startCamera = async () => {
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: "environment",
-          width: { ideal: 640 }, // Match model size for speed
-          height: { ideal: 640 }
-        }
-      });
-      videoRef.current.srcObject = stream;
+    addLog('Requesting camera access...');
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: "environment",
+            width: { ideal: 640 },
+            height: { ideal: 640 }
+          }
+        });
+        videoRef.current.srcObject = stream;
+        addLog('Camera stream active');
+        
+        videoRef.current.onloadedmetadata = () => {
+           addLog(`Video metadata loaded: ${videoRef.current.videoWidth}x${videoRef.current.videoHeight}`);
+        };
+      } else {
+        addLog('navigator.mediaDevices not supported');
+      }
+    } catch(e) {
+      addLog(`Camera Error: ${e.message}`);
     }
   };
 
@@ -59,54 +86,69 @@ function App() {
     
     let animationId;
     let lastTime = 0;
+    let frameCount = 0;
     
     const detect = async (time) => {
-      if (!videoRef.current || !canvasRef.current || !setModel.current) return;
+      // Use modelRef.current
+      if (!videoRef.current || !canvasRef.current || !modelRef.current) return;
       if (videoRef.current.readyState !== 4) {
         animationId = requestAnimationFrame(detect);
         return;
       }
+      
+      // Log first frame
+      if (frameCount === 0) addLog('Starting inference loop...');
 
       const start = performance.now();
       
       const modelWidth = 640;
       const modelHeight = 640;
       
-      // 1. Preprocess
-      const input = preprocessJS(videoRef.current, modelWidth, modelHeight);
-      
-      // 2. Inference
-      const feeds = { images: input };
-      const results = await setModel.current.run(feeds);
-      
-      // 3. Postprocess
-      const output = results[Object.keys(results)[0]]; // usually "output0"
-      const boxes = postprocess(output, 0.25, modelWidth, modelHeight); // thresh 0.25
-      
-      // 4. Render
-      const ctx = canvasRef.current.getContext('2d');
-      // Clear handled in renderBoxes
-      canvasRef.current.width = videoRef.current.videoWidth;
-      canvasRef.current.height = videoRef.current.videoHeight;
-      
-      const ratios = [
-        canvasRef.current.width / modelWidth,
-        canvasRef.current.height / modelHeight
-      ];
-      
-      renderBoxes(
-        canvasRef.current, 
-        boxes.map(b => b.slice(0, 4)), // coords
-        boxes.map(b => b[4]), // scores
-        boxes.map(b => b[5]), // classes
-        ratios
-      );
+      try {
+        // 1. Preprocess
+        const input = preprocessJS(videoRef.current, modelWidth, modelHeight);
+        
+        // 2. Inference
+        const feeds = { images: input };
+        const results = await modelRef.current.run(feeds); // Use modelRef.current
+        
+        // 3. Postprocess
+        const output = results[Object.keys(results)[0]]; // usually "output0"
+        const boxes = postprocess(output, 0.25, modelWidth, modelHeight); // thresh 0.25
+        
+        // Log detections occasionally
+        if (frameCount % 60 === 0 && boxes.length > 0) {
+           addLog(`Detected ${boxes.length} objects`);
+        }
+        
+        // 4. Render
+        const ctx = canvasRef.current.getContext('2d');
+        canvasRef.current.width = videoRef.current.videoWidth;
+        canvasRef.current.height = videoRef.current.videoHeight;
+        
+        const ratios = [
+          canvasRef.current.width / modelWidth,
+          canvasRef.current.height / modelHeight
+        ];
+        
+        renderBoxes(
+          canvasRef.current, 
+          boxes.map(b => b.slice(0, 4)), // coords
+          boxes.map(b => b[4]), // scores
+          boxes.map(b => b[5]), // classes
+          ratios
+        );
 
-      input.dispose();
+        input.dispose();
+      } catch (err) {
+        addLog(`Inference error: ${err.message}`);
+        console.error(err);
+      }
       
       const end = performance.now();
       const fps = 1000 / (end - lastTime);
       lastTime = end;
+      frameCount++;
       
       setStats({
         fps: Math.round(fps),
@@ -146,7 +188,7 @@ function App() {
       {/* Main Viewport */}
       <div className="relative w-full h-screen flex items-center justify-center bg-black">
         {loading.status === 'error' && (
-          <div className="text-red-500 flex flex-col items-center gap-2">
+          <div className="text-red-500 flex flex-col items-center gap-2 px-4 text-center">
             <AlertTriangle size={48} />
             <p>{loading.msg}</p>
           </div>
@@ -177,10 +219,19 @@ function App() {
              </div>
            </div>
         )}
+
+        {/* Debug Console Overlay */}
+        <div className="absolute bottom-20 left-4 z-30 font-mono text-[10px] text-green-400 pointer-events-none opacity-80 max-w-[80%]">
+          {logs.map((log, i) => (
+            <div key={i} className="bg-black/60 px-2 py-0.5 rounded mb-1 w-fit backdrop-blur-sm">
+              {log}
+            </div>
+          ))}
+        </div>
       </div>
       
       {/* Footer */}
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 text-center z-10 opacity-50 text-xs">
+      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 text-center z-10 opacity-50 text-xs w-full">
         <p>Running entirely in-browser. No data sent to server.</p>
       </div>
     </div>
