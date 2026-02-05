@@ -1,0 +1,21 @@
+
+# React
+.DS_Store
+node_modules
+dist
+dist-ssr
+*.local
+node_modules/*
+.env
+.env.*
+!.env.example
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs
+*.njsproj
+*.sln
+*.sw?
